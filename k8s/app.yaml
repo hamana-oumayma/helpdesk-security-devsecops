@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: helpdesk
+  namespace: helpdesk
+spec:
+  replicas: 1 # SQLite single writer, not a distributed database
+  strategy:
+    type: Recreate # PVC single-writer; no concurrent upgrades
+  selector:
+    matchLabels: {app: helpdesk}
+  template:
+    metadata:
+      labels: {app: helpdesk}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: web
+          image: helpdesk-security:local
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8080, name: http}]
+          env:
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: helpdesk-runtime, key: SECRET_KEY}
+            - name: DATABASE_PATH
+              value: /data/helpdesk.sqlite3
+            - name: COOKIE_SECURE
+              value: "false" # LOCAL HTTP ONLY; true behind real HTTPS termination
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 400m, memory: 320Mi}
+          readinessProbe:
+            httpGet: {path: /health, port: 8080}
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: 8080}
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: helpdesk-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: helpdesk
+  namespace: helpdesk
+spec:
+  type: ClusterIP
+  selector: {app: helpdesk}
+  ports:
+    - {name: http, port: 80, targetPort: 8080}

@@ -1,0 +1,56 @@
+# All environment variables injected at runtime (never put credentials in Git).
+# Run ONLY on your own local/dedicated HelpDesk instance.
+env:
+  contexts:
+    - name: helpdesk
+      urls: ["${ZAP_TARGET}"]
+      includePaths: ["${ZAP_TARGET}.*"]
+      excludePaths: []
+      authentication:
+        method: browser
+        parameters:
+          loginPageUrl: "${ZAP_TARGET}/login"
+          loginPageWait: 3
+          browserId: firefox-headless
+        verification:
+          method: autodetect
+      sessionManagement:
+        method: autodetect
+      users:
+        - name: demo_user
+          credentials:
+            username: "${ZAP_USER}"
+            password: "${ZAP_PASS}"
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    continueOnFailure: false
+    progressToStdout: true
+jobs:
+  - type: spider
+    parameters:
+      context: helpdesk
+      user: demo_user
+      maxDuration: 2
+  - type: passiveScan-wait
+    parameters: {maxDuration: 3}
+  - type: activeScan
+    parameters:
+      context: helpdesk
+      user: demo_user
+      maxScanDurationInMins: 4
+  - type: passiveScan-wait
+    parameters: {maxDuration: 3}
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk/reports
+      reportFile: helpdesk-zap.json
+      reportTitle: HelpDesk DAST - Environnement de test local
+  - type: exitStatus
+    parameters:
+      errorLevel: High
+      warnLevel: Medium
+      okExitValue: 0
+      warnExitValue: 0 # warnings captured as evidence; critical/high block
+      errorExitValue: 1

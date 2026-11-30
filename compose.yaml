@@ -1,0 +1,21 @@
+services:
+  web:
+    build: .
+    image: helpdesk-security:local
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/helpdesk.sqlite3
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - helpdesk_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m,uid=10001,gid=10001
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+volumes:
+  helpdesk_data:

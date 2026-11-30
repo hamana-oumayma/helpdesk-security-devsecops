@@ -1,0 +1,20 @@
+# Requires Kyverno installed; run `kubectl apply -f k8s/kyverno-policy.yaml`.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: helpdesk-restricted
+spec:
+  background: true
+  rules:
+    - name: restrict-helpdesk-pods
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [helpdesk]
+      validate:
+        failureAction: Enforce
+        message: "HelpDesk exige un Pod Security Standards Restricted."
+        podSecurity:
+          level: restricted
+          version: latest

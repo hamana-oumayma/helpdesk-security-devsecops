@@ -1,0 +1,4 @@
+{% extends 'base.html' %}{% block content %}
+<div class="card"><h1>Bienvenue sur HelpDesk</h1><p>Portail de gestion des incidents informatiques. Les utilisateurs suivent leurs demandes, les administrateurs traitent les tickets.</p><p><a class="button" href="{{ url_for('tickets') if current_user else url_for('login') }}">Accéder aux tickets</a></p></div>
+<div class="grid"><div class="card"><h2>👤 Utilisateur</h2><p>Créer et consulter uniquement ses demandes.</p></div><div class="card"><h2>🔒 Administrateur</h2><p>Consulter les tickets et gérer leurs statuts.</p></div></div>
+{% endblock %}
