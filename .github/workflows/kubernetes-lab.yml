@@ -109,6 +109,28 @@ jobs:
             exit 1
           fi
           echo 'OK: Client du namespace default bloque par la segmentation'
+      
+      
+      - name: ZAP - Scan dynamique authentifie
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ZAP_USER="zap@lab.invalid"
+          export ZAP_PASS="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+
+          printf '%s\n%s\n' "$ZAP_PASS" "$ZAP_PASS" |
+            kubectl -n helpdesk exec -i deployment/helpdesk -- \
+              flask --app wsgi:app create-user "$ZAP_USER" --role user
+
+          bash ci/dast_kind.sh
+
+      - name: Conserver le rapport ZAP
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: helpdesk-zap-report
+          path: reports/helpdesk-zap.json
+          if-no-files-found: warn
 
       - name: Diagnostic en cas d'echec
         if: failure()
