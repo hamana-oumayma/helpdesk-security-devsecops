@@ -18,6 +18,7 @@ curl -fsS http://127.0.0.1:18080/health >/dev/null
 ZAP_TARGET="http://127.0.0.1:18080"
 export ZAP_TARGET ZAP_USER ZAP_PASS
 # --network=host is for a LOCAL LINUX agent only. The scanned target is loopback.
+sudo chown 1000:1000 "$PWD/reports"
 docker run --rm --network host \
   -e ZAP_TARGET -e ZAP_USER -e ZAP_PASS \
   -v "$PWD/zap:/zap/wrk/plan:ro" \
