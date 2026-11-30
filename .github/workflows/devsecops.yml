@@ -75,7 +75,7 @@ jobs:
           docker run --rm \
             -v "$PWD:/repo:ro" -w /repo \
             ghcr.io/gitleaks/gitleaks:latest \
-            git --source /repo --redact=100 --exit-code 1
+            git --redact=100 --exit-code 1 /repo
 
       - name: IaC - Trivy Dockerfile (HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@v0.36.0
