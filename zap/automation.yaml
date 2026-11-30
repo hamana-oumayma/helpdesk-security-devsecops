@@ -27,6 +27,16 @@ env:
     continueOnFailure: false
     progressToStdout: true
 jobs:
+  
+  - type: requestor
+    parameters:
+      user: demo_user
+    requests:
+      - url: "${ZAP_TARGET}/tickets"
+        name: "Verifier acces tickets avec session ZAP"
+        method: GET
+        responseCode: 200
+
   - type: spider
     parameters:
       context: helpdesk
