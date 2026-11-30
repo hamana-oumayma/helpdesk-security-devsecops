@@ -1,0 +1,120 @@
+# HelpDesk - demonstration ephemere sur un runner Ubuntu GitHub.
+# Ne publie pas l'application ni le laboratoire vulnerable sur Internet.
+name: HelpDesk - Kubernetes et admission
+
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kind-lab:
+    name: Deploiement securise et controles Kubernetes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Recuperer le depot
+        uses: actions/checkout@v4
+
+      - name: Installer kind et verifier les outils
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
+          chmod +x kind
+          sudo mv kind /usr/local/bin/kind
+          kind version
+          kubectl version --client
+          helm version --short
+
+      - name: Creer le cluster kind et installer Calico
+        shell: bash
+        run: bash ci/create_cluster.sh
+
+      - name: Installer Kyverno
+        shell: bash
+        run: |
+          set -euo pipefail
+          helm repo add kyverno https://kyverno.github.io/kyverno/
+          helm repo update
+          helm install kyverno kyverno/kyverno --namespace kyverno --create-namespace \
+            --set admissionController.replicas=1 \
+            --wait --timeout 8m
+          kubectl -n kyverno get pods
+          kubectl apply -f k8s/kyverno-policy.yaml
+          kubectl get clusterpolicy helpdesk-restricted
+
+      - name: Generer un secret ephemere sans l'afficher
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/init_env.py
+          python3 scripts/k8s_secret.py
+
+      - name: Construire et charger l'image dans kind
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --pull -t helpdesk-security:local .
+          kind load docker-image helpdesk-security:local --name helpdesk
+
+      - name: Deployer HelpDesk avec NetworkPolicies
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl apply -f k8s/pvc.yaml -f k8s/app.yaml -f k8s/networkpolicy.yaml
+          kubectl -n helpdesk rollout status deployment/helpdesk --timeout=300s
+          kubectl -n helpdesk get pods -o wide
+          kubectl -n helpdesk get networkpolicy
+
+      - name: Verifier le service HTTP dans le cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl -n helpdesk port-forward svc/helpdesk 18080:80 >/tmp/helpdesk-portforward.log 2>&1 &
+          pf_pid=$!
+          trap 'kill "$pf_pid" 2>/dev/null || true' EXIT
+          ok=0
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18080/health >/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ok" -ne 1 ]; then
+            cat /tmp/helpdesk-portforward.log
+            exit 1
+          fi
+          echo 'OK: Health check depuis le runner -> service Kubernetes'
+
+      - name: Verifier le rejet du Pod dangereux en admission
+        shell: bash
+        run: bash ci/verify_admission.sh
+
+      - name: Verifier les NetworkPolicies depuis deux namespaces
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl apply -f examples/allowed-client.yaml
+          kubectl apply -f examples/blocked-client.yaml
+          kubectl -n helpdesk wait pod/allowed-client --for=condition=Ready --timeout=180s
+          kubectl -n default wait pod/blocked-client --for=condition=Ready --timeout=180s
+          kubectl -n helpdesk exec allowed-client -- curl --fail --silent --show-error --max-time 10 http://helpdesk/health
+          echo 'OK: Client autorise -> HelpDesk'
+          if kubectl -n default exec blocked-client -- curl --fail --silent --show-error --max-time 8 http://helpdesk.helpdesk.svc.cluster.local/health; then
+            echo 'ERREUR: le client externe a accede a HelpDesk malgre la NetworkPolicy' >&2
+            exit 1
+          fi
+          echo 'OK: Client du namespace default bloque par la segmentation'
+
+      - name: Diagnostic en cas d'echec
+        if: failure()
+        shell: bash
+        run: |
+          kubectl get nodes -o wide || true
+          kubectl -n helpdesk get pods -o wide || true
+          kubectl -n helpdesk describe deployment helpdesk || true
+          kubectl -n helpdesk get events --sort-by=.lastTimestamp | tail -n 40 || true
+          kubectl -n kyverno get pods || true
