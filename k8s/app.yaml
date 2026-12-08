@@ -13,6 +13,7 @@ spec:
     metadata:
       labels: {app: helpdesk}
     spec:
+      serviceAccountName: helpdesk # identité dédiée, aucun droit RBAC
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

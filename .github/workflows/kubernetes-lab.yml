@@ -64,7 +64,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          kubectl apply -f k8s/pvc.yaml -f k8s/app.yaml -f k8s/networkpolicy.yaml
+          kubectl apply -f k8s/serviceaccount.yaml -f k8s/pvc.yaml -f k8s/app.yaml -f k8s/networkpolicy.yaml
           kubectl -n helpdesk rollout status deployment/helpdesk --timeout=300s
           kubectl -n helpdesk get pods -o wide
           kubectl -n helpdesk get networkpolicy
@@ -89,6 +89,20 @@ jobs:
             exit 1
           fi
           echo 'OK: Health check depuis le runner -> service Kubernetes'
+
+      - name: Verifier le moindre privilege RBAC du ServiceAccount
+        shell: bash
+        run: |
+          set -euo pipefail
+          SA=system:serviceaccount:helpdesk:helpdesk
+          kubectl -n helpdesk get pod -l app=helpdesk -o jsonpath='{.items[0].spec.serviceAccountName}{" automount="}{.items[0].spec.automountServiceAccountToken}{"\n"}'
+          kubectl auth can-i --list --as="$SA" -n helpdesk
+          for verb_res in "get secrets" "list pods" "create pods" "get configmaps"; do
+            if kubectl auth can-i $verb_res --as="$SA" -n helpdesk; then
+              echo "ERREUR: le ServiceAccount peut faire: $verb_res" >&2; exit 1
+            fi
+          done
+          echo 'OK: le ServiceAccount helpdesk ne possede aucun droit sur l API Kubernetes'
 
       - name: Verifier le rejet du Pod dangereux en admission
         shell: bash
@@ -123,6 +137,39 @@ jobs:
               flask --app wsgi:app create-user "$ZAP_USER" --role user
 
           bash ci/dast_kind.sh
+
+      - name: Rejouer une attaque et declencher le plan de reponse
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          kubectl -n helpdesk port-forward svc/helpdesk 18082:80 >/tmp/pf-attack.log 2>&1 &
+          pf_pid=$!
+          trap 'kill "$pf_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS --max-time 2 http://127.0.0.1:18082/health >/dev/null && break; sleep 2; done
+          python3 scripts/replay_attack.py http://127.0.0.1:18082
+          sleep 2
+          kubectl -n helpdesk logs deployment/helpdesk --since=10m |
+            python3 scripts/check_alert.py --report reports/incident.md
+          curl -fsS http://127.0.0.1:18082/metrics | grep helpdesk_security_events_total | tee reports/metrics-apres-attaque.txt
+          cat reports/incident.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: ZAP - DAST comparatif baseline (avant) vs Kubernetes (apres)
+        shell: bash
+        run: bash ci/dast_compare.sh
+
+      - name: Conserver les preuves (DAST comparatif, incident, metriques)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: helpdesk-preuves-securite
+          path: |
+            reports/zap-avant.json
+            reports/zap-apres.json
+            reports/dast-comparatif.md
+            reports/incident.md
+            reports/metrics-apres-attaque.txt
+          if-no-files-found: warn
 
       - name: Conserver le rapport ZAP
         if: always()

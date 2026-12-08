@@ -198,3 +198,8 @@ Après avoir reproduit l'incident de test, voir `docs/REPONSE_INCIDENT.md` et `d
 ## Sécurité et honnêteté
 
 Ce projet est un **environnement d'enseignement**. Les attaques ont lieu uniquement sur l'instance que vous possédez et contrôlez. Aucun secret réel. Les scripts de CI, ZAP et Kubernetes sont fournis mais nécessitent installation et validation des outils sur votre machine ; ne pas présenter leurs résultats comme obtenus sans les avoir exécutés.
+
+## Preuves complémentaires du cahier des charges
+
+- `docs/GUIDE_PARTIES_MANQUANTES.md` : DAST comparatif ZAP (baseline vs Kubernetes), rejeu d'attaque et plan de réponse, RBAC, image non-root, blocage du pipeline par un secret ou une CVE critique, « révoquer puis purger ».
+- `docs/AJOUTS_RAPPORT.md` : textes à intégrer au rapport final.

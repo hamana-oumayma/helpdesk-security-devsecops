@@ -60,15 +60,29 @@ jobs:
           exit-code: '1'
           format: table
 
-      - name: Image - Trivy (CVE CRITICAL)
+      - name: Image - Trivy (CVE CRITICAL + secrets embarques)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: helpdesk-security:ci
-          scanners: vuln
+          scanners: vuln,secret
           severity: CRITICAL
           exit-code: '1'
           format: table
+
+      - name: Image - Verifier non-root et absence de .git / labs / .env
+        run: |
+          set -euo pipefail
+          user="$(docker image inspect -f '{{.Config.User}}' helpdesk-security:ci)"
+          echo "USER de l'image : $user"
+          [ "$user" = "10001:10001" ] || { echo "ERREUR: image non executee en 10001" >&2; exit 1; }
+          docker run --rm --entrypoint sh helpdesk-security:ci -c '
+            echo "uid effectif: $(id -u)"; [ "$(id -u)" != "0" ] || exit 1
+            for f in /opt/helpdesk/.git /opt/helpdesk/labs /opt/helpdesk/.env /opt/helpdesk/tests; do
+              if [ -e "$f" ]; then echo "ERREUR: $f present dans l image"; exit 1; fi
+            done
+            echo "OK: ni .git, ni labs, ni .env, ni tests dans l image"'
+          docker history --no-trunc helpdesk-security:ci | grep -i -E 'SECRET_KEY=|PASSWORD=' && { echo 'ERREUR: secret dans une couche' >&2; exit 1; } || echo 'OK: aucun secret dans l historique des couches'
 
       - name: Secrets - Gitleaks (historique, resultats masques)
         run: |

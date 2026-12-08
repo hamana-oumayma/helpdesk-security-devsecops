@@ -1,0 +1,70 @@
+# DAST COMPARATIF : même plan lancé sur la baseline vulnérable (avant) et sur
+# l'application corrigée déployée dans Kubernetes (après).
+# Cible = NOTRE application, en boucle locale sur un runner éphémère, uniquement.
+#
+# Authentification : cookie de session obtenu par scripts/dast_login.py puis
+# injecté par le job "replacer" dans chaque requête (méthode identique pour les
+# deux cibles => comparaison équitable).
+# Variables : ZAP_TARGET, ZAP_COOKIE, ZAP_LOGIN_EMAIL, ZAP_LOGIN_PASS, ZAP_REPORT
+env:
+  contexts:
+    - name: cible
+      urls: ["${ZAP_TARGET}"]
+      includePaths: ["${ZAP_TARGET}.*"]
+      excludePaths: ["${ZAP_TARGET}/logout.*"]
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    continueOnFailure: false
+    progressToStdout: true
+jobs:
+  - type: replacer
+    parameters:
+      deleteAllRules: true
+    rules:
+      - description: "Session authentifiee DAST"
+        matchType: req_header
+        matchString: "Cookie"
+        matchRegex: false
+        replacementString: "session=${ZAP_COOKIE}"
+
+  # Amorçage : la baseline n'a pas de liens vers /search ni /new, on les déclare.
+  - type: requestor
+    requests:
+      - url: "${ZAP_TARGET}/"
+        method: GET
+      - url: "${ZAP_TARGET}/tickets"
+        method: GET
+      - url: "${ZAP_TARGET}/tickets/1"
+        method: GET
+      - url: "${ZAP_TARGET}/search?q=test"
+        method: GET
+      - url: "${ZAP_TARGET}/new"
+        method: GET
+      - url: "${ZAP_TARGET}/tickets/new"
+        method: GET
+      - url: "${ZAP_TARGET}/login"
+        method: GET
+      # Réponse de connexion observée par le scan passif (attributs du cookie, LAB-04)
+      - url: "${ZAP_TARGET}/login"
+        method: POST
+        data: "email=${ZAP_LOGIN_EMAIL}&password=${ZAP_LOGIN_PASS}"
+
+  - type: spider
+    parameters:
+      context: cible
+      maxDuration: 2
+  - type: passiveScan-wait
+    parameters: {maxDuration: 3}
+  - type: activeScan
+    parameters:
+      context: cible
+      maxScanDurationInMins: 8
+  - type: passiveScan-wait
+    parameters: {maxDuration: 3}
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk/reports
+      reportFile: "${ZAP_REPORT}"
+      reportTitle: "HelpDesk DAST comparatif"
